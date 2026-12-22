@@ -10,7 +10,7 @@ try:
 except Exception: ip='?'
 print('egress ip',ip,'job',idx,flush=True)
 
-URL='https://raw.githubusercontent.com/danielmiessler/SecLists/master/Passwords/Leaked-Databases/rockyou-75.txt.gz'
+URL='https://raw.githubusercontent.com/danielmiessler/SecLists/master/Passwords/Leaked-Databases/rockyou.txt.tar.gz'
 raw=[]
 try:
     data=urllib.request.urlopen(URL,timeout=120).read()
