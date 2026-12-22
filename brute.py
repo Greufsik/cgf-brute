@@ -13,8 +13,10 @@ print('egress ip',ip,'job',idx,flush=True)
 URL='https://raw.githubusercontent.com/danielmiessler/SecLists/master/Passwords/Leaked-Databases/rockyou.txt.tar.gz'
 raw=[]
 try:
-    data=urllib.request.urlopen(URL,timeout=120).read()
-    raw=gzip.decompress(data).decode('utf-8','ignore').split('\n')
+    import tarfile, io as _io
+    data=urllib.request.urlopen(URL,timeout=180).read()
+    tf=tarfile.open(fileobj=_io.BytesIO(data))
+    raw=tf.extractfile(tf.getnames()[0]).read().decode('utf-8','ignore').split('\n')
     print('rockyou lines',len(raw),flush=True)
 except Exception as e:
     print('rockyou fail',e,flush=True)
