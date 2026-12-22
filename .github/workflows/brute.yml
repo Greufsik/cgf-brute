@@ -2,14 +2,20 @@ name: brute
 on:
   workflow_dispatch:
     inputs:
-      start: {description: 'start index', required: true, default: '0'}
-      count: {description: 'count', required: true, default: '20000'}
+      start: {description: 'start', required: true, default: '0'}
+      count: {description: 'count', required: true, default: '4000'}
+      mins: {description: 'mins', required: true, default: '20'}
 jobs:
   run:
     runs-on: ubuntu-latest
+    strategy:
+      matrix: {job: [0,1,2,3,4,5,6,7,8,9,10,11]}
+      max-parallel: 12
+      fail-fast: false
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: '3.11'}
-      - run: pip install aiohttp aiohttp-socks requests
-      - run: python brute.py "${{ inputs.start }}" "${{ inputs.count }}"
+      - run: pip -q install aiohttp
+      - run: python brute.py $(( ${{ inputs.start }} + ${{ matrix.job }} * ${{ inputs.count }} )) ${{ inputs.count }} ${{ inputs.mins }} ${{ matrix.job }}
