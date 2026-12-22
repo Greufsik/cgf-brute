@@ -1,10 +1,10 @@
 name: brute
 on:
+  push:
+    paths: ['params.json', '.github/workflows/brute.yml', 'brute.py']
+  schedule:
+    - cron: '7 * * * *'
   workflow_dispatch:
-    inputs:
-      start: {description: 'start', required: true, default: '0'}
-      count: {description: 'count', required: true, default: '4000'}
-      mins: {description: 'mins', required: true, default: '20'}
 jobs:
   run:
     runs-on: ubuntu-latest
@@ -18,4 +18,9 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: '3.11'}
       - run: pip -q install aiohttp
-      - run: python brute.py $(( ${{ inputs.start }} + ${{ matrix.job }} * ${{ inputs.count }} )) ${{ inputs.count }} ${{ inputs.mins }} ${{ matrix.job }}
+      - name: run
+        run: |
+          S=$(python -c "import json;print(json.load(open('params.json'))['start'])")
+          C=$(python -c "import json;print(json.load(open('params.json'))['count'])")
+          M=$(python -c "import json;print(json.load(open('params.json'))['mins'])")
+          python brute.py $(( S + ${{ matrix.job }} * C )) $C $M ${{ matrix.job }}
