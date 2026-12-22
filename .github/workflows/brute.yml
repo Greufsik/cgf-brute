@@ -1,18 +1,23 @@
 name: brute
 on:
   push:
-    paths: ['params.json', '.github/workflows/brute.yml', 'brute.py']
+    paths: ['brute.py', '.github/workflows/brute.yml']
   schedule:
-    - cron: '7 * * * *'
+    - cron: '3,29,53 * * * *'
   workflow_dispatch:
+
+concurrency:
+  group: brute
+  cancel-in-progress: false
+
 jobs:
   run:
     runs-on: ubuntu-latest
     strategy:
-      matrix: {job: [0,1,2,3,4,5,6,7,8,9,10,11]}
-      max-parallel: 12
+      matrix: {job: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]}
+      max-parallel: 20
       fail-fast: false
-    timeout-minutes: 30
+    timeout-minutes: 28
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -20,7 +25,7 @@ jobs:
       - run: pip -q install aiohttp
       - name: run
         run: |
-          S=$(python -c "import json;print(json.load(open('params.json'))['start'])")
-          C=$(python -c "import json;print(json.load(open('params.json'))['count'])")
-          M=$(python -c "import json;print(json.load(open('params.json'))['mins'])")
-          python brute.py $(( S + ${{ matrix.job }} * C )) $C $M ${{ matrix.job }}
+          C=56
+          S=$(( (${GITHUB_RUN_NUMBER} - 1) * 20 * C + ${{ matrix.job }} * C ))
+          echo "slice start $S"
+          python brute.py $S $C 24 ${{ matrix.job }}
