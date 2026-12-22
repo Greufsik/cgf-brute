@@ -1,19 +1,32 @@
-import requests, time, sys, os, json
-B='https://cergif-skins.studentiknn.workers.dev'
-EP='/api/admin/login'
-try:
-    ip=requests.get('https://api.ipify.org?format=text',timeout=15).text.strip()
-except Exception as e:
-    ip='?'+str(e)
-print('egress ip',ip,flush=True)
-N=int(os.environ.get('N','24'))
-for i in range(N):
-    pw='zzprobe%d'%i
-    t=time.time()
+import urllib.request, urllib.error, time, sys, json
+
+TGT = "https://cergif-skins.studentiknn.workers.dev/api/admin/login"
+N = int(sys.argv[1]) if len(sys.argv) > 1 else 24
+
+def egress():
     try:
-        r=requests.post(B+EP,json={'password':pw},timeout=20,headers={'User-Agent':'Mozilla/5.0'})
-        print('%2d %s %.2fs %s'%(i,r.status_code,time.time()-t,r.text[:70]),flush=True)
+        return urllib.request.urlopen("https://api.ipify.org", timeout=15).read().decode().strip()
     except Exception as e:
-        print('%2d ERR %s'%(i,e),flush=True)
+        return "ERR " + str(e)
+
+print("egress ip", egress(), flush=True)
+
+for i in range(N):
+    body = json.dumps({"password": "zzprobe%d" % i}).encode()
+    req = urllib.request.Request(TGT, data=body, headers={
+        "content-type": "application/json",
+        "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+        "origin": "https://cergif-skins.studentiknn.workers.dev",
+        "referer": "https://cergif-skins.studentiknn.workers.dev/admin",
+    })
+    t0 = time.time()
+    try:
+        r = urllib.request.urlopen(req, timeout=25)
+        st, txt = r.status, r.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        st, txt = e.code, e.read().decode("utf-8", "replace")
+    except Exception as e:
+        st, txt = 0, repr(e)
+    print("%2d %s %.2fs %s" % (i, st, time.time() - t0, txt[:70]), flush=True)
     time.sleep(1)
-print('done',flush=True)
+print("done", flush=True)
